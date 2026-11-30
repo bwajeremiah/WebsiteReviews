@@ -4,4 +4,10 @@ import Reviews from './components/Reviews.vue'
 
 <template>
   <Reviews />
+    <nav>
+    <RouterLink to="/">Home</RouterLink>
+    <RouterLink to="/about">About</RouterLink>
+  </nav>
+
+  <RouterView />
 </template>
