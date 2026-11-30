@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import Reviews from './components/Reviews.vue'
 </script>
 
 <template>
-  <Reviews />
+  <div>
     <nav>
-    <RouterLink to="/">Home</RouterLink>
-    <RouterLink to="/about">About</RouterLink>
+    <RouterLink to="/">UploadReviews</RouterLink>
+    <br> 
+    <RouterLink to="/overlay">Overlay</RouterLink>
   </nav>
-
   <RouterView />
+  </div>
 </template>
