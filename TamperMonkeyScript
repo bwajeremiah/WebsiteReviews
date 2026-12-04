@@ -1,0 +1,44 @@
+// ==UserScript==
+// @name         Send Data to Flask
+// @match        *://*/*
+// @grant        none
+// @require      https://cdn.socket.io/4.8.1/socket.io.min.js
+// ==/UserScript==
+
+(function () {
+    'use strict';
+
+    /* global io */
+
+    const socket = io('http://127.0.0.1:8000', {
+        autoConnect: true,
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000,
+        timeout: 20000
+    });
+
+    socket.on('connect', () => {
+        console.log('Connected to Flask:', socket.id);
+
+        socket.emit('from_tm', {
+            data: 'hello from tampermonkey',
+            url: window.location.href,
+            hostname: window.location.hostname
+        });
+    });
+
+    socket.on('disconnect', (reason) => {
+        console.log('Disconnected:', reason);
+    });
+
+    socket.on('connect_error', (error) => {
+        console.error('Connection error:', error.message);
+    });
+
+    socket.on('to_tm', (data) => {
+        console.log('Message from Flask:', data);
+    });
+
+})();
