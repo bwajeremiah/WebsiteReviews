@@ -1,44 +1,41 @@
 // ==UserScript==
 // @name         Send Data to Flask
 // @match        *://*/*
-// @grant        none
-// @require      https://cdn.socket.io/4.8.1/socket.io.min.js
+// @grant        GM_xmlhttpRequest
+// @connect      127.0.0.1
+// @run-at       document-idle
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    /* global io */
+    if (window.top !== window.self) return; // top frame only
 
-    const socket = io('http://127.0.0.1:8000', {
-        autoConnect: true,
-        reconnection: true,
-        reconnectionAttempts: Infinity,
-        reconnectionDelay: 1000,
-        reconnectionDelayMax: 5000,
-        timeout: 20000
-    });
+    const ENDPOINT = 'http://127.0.0.1:8000/receive';
+    let lastSent = '';
 
-    socket.on('connect', () => {
-        console.log('Connected to Flask:', socket.id);
+    function send(url) {
+        if (url === lastSent) return;
+        lastSent = url;
 
-        socket.emit('from_tm', {
-            data: 'hello from tampermonkey',
-            url: window.location.href,
-            hostname: window.location.hostname
+        GM_xmlhttpRequest({
+            method: 'POST',
+            url: ENDPOINT,
+            headers: { 'Content-Type': 'application/json' },
+            data: JSON.stringify({
+                data: 'hello from tampermonkey',
+                url,
+                hostname: location.hostname,
+            }),
+            onload: (res) => console.log('Sent to Flask:', res.status),
+            onerror: (err) => console.error('Flask request failed:', err),
         });
-    });
+    }
 
-    socket.on('disconnect', (reason) => {
-        console.log('Disconnected:', reason);
-    });
+    send(location.href);
 
-    socket.on('connect_error', (error) => {
-        console.error('Connection error:', error.message);
-    });
-
-    socket.on('to_tm', (data) => {
-        console.log('Message from Flask:', data);
-    });
-
+    // Catch SPA navigations (YouTube, etc.) that don't reload the page.
+    setInterval(() => send(location.href), 1000);
+    window.addEventListener('popstate', () => send(location.href));
+    window.addEventListener('hashchange', () => send(location.href));
 })();
