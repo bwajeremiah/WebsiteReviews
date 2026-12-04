@@ -1,34 +1,80 @@
 from pymongo import MongoClient
 import json
+import threading
 import time
 from .websiteFormat import Website
-from flask_socketio import SocketIO, emit
-from flask import Flask, jsonify,request
+from flask import Flask, jsonify, request
+from flask_sock import Sock
+
 app = Flask(__name__)
+sock = Sock(app)
+
 uri = "mongodb+srv://bwajeremiah_db_user:39firehouse@cluster0.hklay79.mongodb.net/"
 client = MongoClient(uri)
-socketio = SocketIO(app, cors_allowed_origins="*")
-@socketio.on('from_tampermonkey')
-def handle_tm(data):
-    emit('to_vue', data, room='vue_clients')
 
-@socketio.on('from_vue')
-def handle_vue(data):
-    emit('to_tampermonkey', data, room='tm_clients')
+# Connected WebSocket clients (the overlay) and locks so the request threads
+# that call /receive can safely push to them.
+clients = set()
+clients_lock = threading.Lock()
+send_lock = threading.Lock()
+
+# Last payload received on /receive, replayed to overlays that connect later.
+latest_payload = None
+
+
+@sock.route("/ws")
+def ws(ws):
+    with clients_lock:
+        clients.add(ws)
+    try:
+        # Catch the overlay up if it connected after the last /receive.
+        with send_lock:
+            if latest_payload is not None:
+                ws.send(json.dumps(latest_payload))
+
+        # Keep the connection open; the server pushes data from /receive.
+        while True:
+            if ws.receive() is None:
+                break
+    except Exception:
+        pass
+    finally:
+        with clients_lock:
+            clients.discard(ws)
+
+
+def broadcast(payload):
+    message = json.dumps(payload)
+    with clients_lock:
+        targets = list(clients)
+    with send_lock:
+        for target in targets:
+            try:
+                target.send(message)
+            except Exception:
+                with clients_lock:
+                    clients.discard(target)
+
 
 try:
     database = client.get_database("WebsiteReviews")
     websites = database.get_collection("Website")
 except Exception as e:
     raise Exception("Unable to find the document due to the following error: ", e)
+
+
 @app.get("/api/website/")
 def list_notes():
     all_websites = websites.find()
     return jsonify([Website(website["url"], website["rating"], website["easyNav"], website["adFlood"], website["actuallyFree"]).to_dict() for website in all_websites])
+
+
 @app.get("/api/website/count")
 def get_website_count():
     count = websites.count_documents({})
     return jsonify({"count": count})
+
+
 @app.post("/api/website")
 def add_website():
     data = request.get_json()
@@ -43,6 +89,7 @@ def add_website():
     new_website.pop("id", None)  # Remove the _id field before returning the response
     return jsonify(new_website)
 
+
 if websites.count_documents({}) == 0:
     websites.insert_one({
         "url": "https://google.com",
@@ -53,10 +100,41 @@ if websites.count_documents({}) == 0:
     })
 
 
+@app.post("/receive")
+def receive():
+    try:
+        data = request.get_json()
+
+        if data is None:
+            return jsonify({
+                "status": "error",
+                "message": "No JSON data received"
+            }), 400
+
+        print("Received data:", data)
+        global latest_payload
+        latest_payload = data
+        broadcast(data)
+
+        return jsonify({
+            "status": "success",
+            "message": "Data received successfully",
+            "received": data
+        }), 200
+
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
+
+
 print("Database successfully initialized!")
+
+
 def main() -> None:
     app.run(debug=True, port=8000)
 
+
 if __name__ == "__main__":
-    main()   
-    socketio.run(app)
+    main()

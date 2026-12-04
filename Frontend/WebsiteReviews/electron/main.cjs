@@ -99,6 +99,14 @@ ipcMain.handle('overlay:show', showOverlay)
 ipcMain.handle('overlay:hide', hideOverlay)
 ipcMain.handle('overlay:toggle', toggleOverlay)
 
+// The overlay is click-through by default; the renderer turns that off while
+// the cursor is over the drag handle so the handle can receive pointer events.
+ipcMain.on('overlay:set-ignore-mouse', (event, ignore) => {
+  if (overlayWindow && event.sender === overlayWindow.webContents) {
+    overlayWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true })
+  }
+})
+
 app.whenReady().then(() => {
   createWindow()
 

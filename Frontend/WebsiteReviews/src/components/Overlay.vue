@@ -1,36 +1,254 @@
+
 <script setup lang="ts">
-import { io } from 'socket.io-client';
-const socket = io('http://localhost:5000');
-socket.emit('from_vue', { message: 'Hello from Vue!' });
-socket.on('to_vue', (data) => {
-  console.log('Received from Tampermonkey:', data);
-});
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+
+const currentUrl = ref<string | null>(null)
+const position = ref({ x: 0, y: 24 })
+const dragging = ref(false)
+const overlay = ref<HTMLElement | null>(null)
+
+let dragOffset = { x: 0, y: 0 }
+let lastPointer = { x: 0, y: 0 }
+let socket: WebSocket | null = null
+let reconnectTimer: number | undefined
+let closedByUs = false
+
+// Receive domain from Flask
+function grabUrl(payload: unknown) {
+  if (!payload || typeof payload !== 'object') return
+
+  const data = payload as {
+    domain?: unknown
+    hostname?: unknown
+    url?: unknown
+  }
+
+  const site =
+    typeof data.domain === 'string' ? data.domain :
+    typeof data.hostname === 'string' ? data.hostname :
+    typeof data.url === 'string' ? data.url : null
+
+  if (site) currentUrl.value = site
+}
+
+// WebSocket
+function connect() {
+  if (closedByUs) return
+
+  socket = new WebSocket('ws://127.0.0.1:8000/ws')
+
+  socket.onmessage = (event) => {
+    try {
+      grabUrl(JSON.parse(event.data))
+    } catch {
+      console.error('Invalid message')
+    }
+  }
+
+  socket.onclose = () => {
+    socket = null
+    if (!closedByUs) {
+      reconnectTimer = window.setTimeout(connect, 1000)
+    }
+  }
+}
+
+// Center at top
+function centerOverlay() {
+  if (!overlay.value) return
+
+  position.value.x =
+    (window.innerWidth - overlay.value.offsetWidth) / 2
+}
+
+// The overlay window is click-through by default. Turn that off only while
+// the cursor is over the handle so the handle can be clicked and dragged.
+let ignoringMouse = true
+
+function setClickThrough(ignore: boolean) {
+  if (ignore === ignoringMouse) return
+  ignoringMouse = ignore
+  window.desktop?.setIgnoreMouseEvents(ignore)
+}
+
+function onHandleEnter() {
+  setClickThrough(false)
+}
+
+function onHandleLeave() {
+  if (!dragging.value) setClickThrough(true)
+}
+
+// Safety net: forwarded mousemove events let us hit-test the handle even while
+// the window is ignoring mouse input.
+function onMouseMove(event: MouseEvent) {
+  if (dragging.value) return
+  const el = document.elementFromPoint(event.clientX, event.clientY)
+  setClickThrough(!el?.closest('.drag-handle'))
+}
+
+// Drag handle
+function startDrag(event: PointerEvent) {
+  if (event.button !== 0) return
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  setClickThrough(false)
+  dragging.value = true
+  lastPointer = { x: event.clientX, y: event.clientY }
+
+  dragOffset = {
+    x: event.clientX - position.value.x,
+    y: event.clientY - position.value.y
+  }
+
+  window.addEventListener('pointermove', onDrag)
+  window.addEventListener('pointerup', stopDrag)
+  window.addEventListener('pointercancel', stopDrag)
+}
+
+function onDrag(event: PointerEvent) {
+  if (!dragging.value || !overlay.value) return
+
+  lastPointer = { x: event.clientX, y: event.clientY }
+
+  const width = overlay.value.offsetWidth
+  const height = overlay.value.offsetHeight
+
+  position.value = {
+    x: Math.max(0, Math.min(
+      window.innerWidth - width,
+      event.clientX - dragOffset.x
+    )),
+    y: Math.max(0, Math.min(
+      window.innerHeight - height,
+      event.clientY - dragOffset.y
+    ))
+  }
+}
+
+function stopDrag() {
+  dragging.value = false
+
+  window.removeEventListener('pointermove', onDrag)
+  window.removeEventListener('pointerup', stopDrag)
+  window.removeEventListener('pointercancel', stopDrag)
+
+  // If the drag ended away from the handle, go back to click-through.
+  const underPointer = document.elementFromPoint(lastPointer.x, lastPointer.y)
+  if (!underPointer?.closest('.drag-handle')) {
+    setClickThrough(true)
+  }
+}
+
+onMounted(() => {
+  setClickThrough(true)
+  connect()
+  requestAnimationFrame(centerOverlay)
+  window.addEventListener('resize', centerOverlay)
+  window.addEventListener('mousemove', onMouseMove)
+})
+
+onBeforeUnmount(() => {
+  closedByUs = true
+  window.clearTimeout(reconnectTimer)
+  window.removeEventListener('resize', centerOverlay)
+  window.removeEventListener('mousemove', onMouseMove)
+  socket?.close()
+  stopDrag()
+  setClickThrough(true)
+})
 </script>
 
 <template>
-  <div class="overlay-root">
-    <p class="overlay-note">This is the overlay content.
-    </p>
-  </div>
+  <Teleport to="body">
+    <div
+      ref="overlay"
+      class="overlay-root"
+      :class="{ dragging }"
+      :style="{
+        left: position.x + 'px',
+        top: position.y + 'px'
+      }"
+    >
+      <button
+        class="drag-handle"
+        title="Drag overlay"
+        @pointerdown="startDrag"
+        @mouseenter="onHandleEnter"
+        @mouseleave="onHandleLeave"
+        @click.stop
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20"
+          fill="none" stroke="currentColor"
+          stroke-width="2.5" stroke-linecap="round">
+          <path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/>
+        </svg>
+      </button>
+
+      <p class="overlay-note">
+        {{ currentUrl ?? 'Waiting for a site…' }}
+      </p>
+    </div>
+  </Teleport>
 </template>
 
-<style scoped>
+<style>
 .overlay-root {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
+  position: fixed !important;
+  z-index: 2147483647 !important;
+
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  gap: 8px;
+
+  width: max-content;
+  max-width: calc(100vw - 24px);
+
+  pointer-events: none !important;
+  user-select: none;
+}
+
+.drag-handle {
+  pointer-events: auto !important;
+
+  display: flex;
+  align-items: center;
   justify-content: center;
-  font-family: var(--sans);
+
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+
+  background: rgba(0, 0, 0, 0.9);
+  color: white;
+
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+  background: #333;
 }
 
 .overlay-note {
-  margin-top: 24px;
-  padding: 8px 16px;
+  pointer-events: none !important;
+
+  margin: 0;
+  padding: 9px 18px;
+
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+
   font-size: 15px;
+  font-family: Arial, sans-serif;
+  white-space: nowrap;
 }
 </style>
