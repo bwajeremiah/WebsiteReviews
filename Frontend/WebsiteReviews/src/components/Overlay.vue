@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { io } from 'socket.io-client';
+const socket = io('http://localhost:5000');
+socket.emit('from_vue', { message: 'Hello from Vue!' });
+socket.on('to_vue', (data) => {
+  console.log('Received from Tampermonkey:', data);
+});
 </script>
 
 <template>
