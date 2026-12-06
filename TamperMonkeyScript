@@ -1,41 +1,89 @@
 // ==UserScript==
-// @name         Send Data to Flask
+// @name         Website Domain Tracker
+// @namespace    http://tampermonkey.net/
+// @version      1.1
+// @description  Send the active tab's domain to the local Website Reviews app
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
 // @connect      127.0.0.1
 // @run-at       document-idle
+// @noframes
 // ==/UserScript==
 
 (function () {
     'use strict';
 
-    if (window.top !== window.self) return; // top frame only
+    // @noframes above keeps this to the top frame, so no manual
+    // window.top check is needed.
 
-    const ENDPOINT = 'http://127.0.0.1:8000/receive';
+    // Must match the port Electron binds in electron/main.cjs.
+    const ENDPOINT = 'http://127.0.0.1:8787/receive';
+    const TIMEOUT = 5000;
+
     let lastSent = '';
 
-    function send(url) {
-        if (url === lastSent) return;
-        lastSent = url;
+    function sendDomain() {
+        const domain = window.location.hostname;
+
+        // Skip pages without a hostname (file://, about:blank, etc.)
+        if (!domain) return;
+
+        // Only report the tab the user is actually looking at, so hidden or
+        // restored background tabs don't hijack the overlay.
+        if (document.visibilityState !== 'visible') return;
+
+        // Don't send duplicate domains
+        if (domain === lastSent) return;
+
+        lastSent = domain;
 
         GM_xmlhttpRequest({
             method: 'POST',
             url: ENDPOINT,
-            headers: { 'Content-Type': 'application/json' },
+            timeout: TIMEOUT,
+            headers: {
+                'Content-Type': 'application/json'
+            },
             data: JSON.stringify({
-                data: 'hello from tampermonkey',
-                url,
-                hostname: location.hostname,
+                domain: domain
             }),
-            onload: (res) => console.log('Sent to Flask:', res.status),
-            onerror: (err) => console.error('Flask request failed:', err),
+
+            onload: (response) => {
+                // A non-2xx means the local app didn't accept it; allow a retry.
+                if (response.status < 200 || response.status >= 300) {
+                    console.error('Domain rejected:', domain, response.status);
+                    lastSent = '';
+                    return;
+                }
+                console.log('Domain sent:', domain, response.status);
+            },
+
+            onerror: (error) => {
+                console.error('Failed to send domain:', error);
+                lastSent = ''; // Allow retry
+            },
+
+            ontimeout: () => {
+                console.error('Timed out sending domain:', domain);
+                lastSent = ''; // Allow retry
+            }
         });
     }
 
-    send(location.href);
+    // Send the current domain
+    sendDomain();
 
-    // Catch SPA navigations (YouTube, etc.) that don't reload the page.
-    setInterval(() => send(location.href), 1000);
-    window.addEventListener('popstate', () => send(location.href));
-    window.addEventListener('hashchange', () => send(location.href));
+    // Detect SPA navigation (YouTube, etc.)
+    setInterval(() => {
+        sendDomain();
+    }, 1000);
+
+    // Report when this tab becomes the visible/focused one
+    document.addEventListener('visibilitychange', sendDomain);
+    window.addEventListener('focus', sendDomain);
+
+    // Detect browser navigation
+    window.addEventListener('popstate', sendDomain);
+    window.addEventListener('hashchange', sendDomain);
+
 })();
