@@ -12,8 +12,9 @@ let lastPointer = { x: 0, y: 0 }
 let socket: WebSocket | null = null
 let reconnectTimer: number | undefined
 let closedByUs = false
+let vUuid: string | null = null
 
-// Receive domain from Flask
+// Receive domain from the backend
 function grabUrl(payload: unknown) {
   if (!payload || typeof payload !== 'object') return
 
@@ -31,11 +32,37 @@ function grabUrl(payload: unknown) {
   if (site) currentUrl.value = site
 }
 
+// The overlay subscribes to its own stream using the install's v_uuid.
+async function getVUuid(): Promise<string | null> {
+  if (vUuid) return vUuid
+
+  try {
+    const identity = await window.desktop?.getIdentity?.()
+    vUuid = identity?.v_uuid ?? null
+  } catch {
+    vUuid = null
+  }
+
+  return vUuid
+}
+
 // WebSocket
-function connect() {
+async function connect() {
   if (closedByUs) return
 
-  socket = new WebSocket('ws://127.0.0.1:8000/ws')
+  const id = await getVUuid()
+  if (closedByUs) return
+
+  if (!id) {
+    // No identity yet (e.g. running outside Electron) - retry shortly.
+    console.error('No v_uuid available for the overlay')
+    reconnectTimer = window.setTimeout(connect, 1000)
+    return
+  }
+
+  socket = new WebSocket(
+    `ws://127.0.0.1:8000/ws?v_uuid=${encodeURIComponent(id)}`
+  )
 
   socket.onmessage = (event) => {
     try {

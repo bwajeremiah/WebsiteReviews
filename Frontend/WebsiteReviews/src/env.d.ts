@@ -5,6 +5,7 @@ interface Window {
     showOverlay: () => Promise<void>
     hideOverlay: () => Promise<void>
     toggleOverlay: () => Promise<void>
+    getIdentity: () => Promise<{ v_uuid: string }>
     setIgnoreMouseEvents: (ignore: boolean) => void
   }
 }

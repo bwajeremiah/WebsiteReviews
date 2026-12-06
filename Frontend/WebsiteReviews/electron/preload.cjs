@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   showOverlay: () => ipcRenderer.invoke('overlay:show'),
   hideOverlay: () => ipcRenderer.invoke('overlay:hide'),
   toggleOverlay: () => ipcRenderer.invoke('overlay:toggle'),
+  getIdentity: () => ipcRenderer.invoke('identity:get'),
   setIgnoreMouseEvents: (ignore) =>
     ipcRenderer.send('overlay:set-ignore-mouse', ignore),
 })
