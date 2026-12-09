@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Website Domain Tracker
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @description  Send the active tab's domain to the local Website Reviews app
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
@@ -13,27 +13,23 @@
 (function () {
     'use strict';
 
-    // @noframes above keeps this to the top frame, so no manual
-    // window.top check is needed.
-
     // Must match the port Electron binds in electron/main.cjs.
     const ENDPOINT = 'http://127.0.0.1:8787/receive';
-    const TIMEOUT = 5000;
+    const TIMEOUT = 4000;
 
     let lastSent = '';
 
-    function sendDomain() {
+    function sendDomain(force = false) {
         const domain = window.location.hostname;
 
         // Skip pages without a hostname (file://, about:blank, etc.)
         if (!domain) return;
 
-        // Only report the tab the user is actually looking at, so hidden or
-        // restored background tabs don't hijack the overlay.
+        // Only report the tab the user is actually looking at.
         if (document.visibilityState !== 'visible') return;
 
-        // Don't send duplicate domains
-        if (domain === lastSent) return;
+        // force === true: report even if this page already sent this domain.
+        if (!force && domain === lastSent) return;
 
         lastSent = domain;
 
@@ -49,7 +45,6 @@
             }),
 
             onload: (response) => {
-                // A non-2xx means the local app didn't accept it; allow a retry.
                 if (response.status < 200 || response.status >= 300) {
                     console.error('Domain rejected:', domain, response.status);
                     lastSent = '';
@@ -60,30 +55,42 @@
 
             onerror: (error) => {
                 console.error('Failed to send domain:', error);
-                lastSent = ''; // Allow retry
+                lastSent = '';
             },
 
             ontimeout: () => {
                 console.error('Timed out sending domain:', domain);
-                lastSent = ''; // Allow retry
+                lastSent = '';
             }
         });
     }
 
-    // Send the current domain
-    sendDomain();
+    // Initial report for this page load.
+    sendDomain(true);
 
-    // Detect SPA navigation (YouTube, etc.)
-    setInterval(() => {
-        sendDomain();
-    }, 1000);
+    // Detect SPA / same-document URL changes (YouTube, etc.).
+    setInterval(() => sendDomain(), 1000);
 
-    // Report when this tab becomes the visible/focused one
-    document.addEventListener('visibilitychange', sendDomain);
-    window.addEventListener('focus', sendDomain);
+    // Tab became visible again.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            sendDomain(true);
+        }
+    });
 
-    // Detect browser navigation
-    window.addEventListener('popstate', sendDomain);
-    window.addEventListener('hashchange', sendDomain);
+    // Browser window regained focus.
+    window.addEventListener('focus', () => {
+        sendDomain(true);
+    });
 
+    // Restored from the back/forward cache (script does not re-run).
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            sendDomain(true);
+        }
+    });
+
+    // Same-document browser navigation.
+    window.addEventListener('popstate', () => sendDomain(true));
+    window.addEventListener('hashchange', () => sendDomain(true));
 })();
