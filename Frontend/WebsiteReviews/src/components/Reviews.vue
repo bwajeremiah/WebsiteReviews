@@ -68,12 +68,12 @@ async function addAndShow(){
 </section>
 
 <form class="add-area" @submit.prevent="addAndShow">
-  <input v-model="websiteUrl" placeholder="Enter a new website url"></input>
+  <input v-model="websiteUrl" placeholder="Enter a new website url" required>
   <label><input v-model="easyNav" type="checkbox" /> Easy nav</label>
   <label><input v-model="adFlood" type="checkbox" /> Ad flood</label>
   <label><input v-model="actuallyFree" type="checkbox" /> Actually free</label>
   <star-rating v-model:rating="websiteRating" :max-rating="5" :increment="0.5" />   
-  <button @click="addAndShow">Add Website</button>
+  <button>Add Website</button>
   </form>
 </div>
 </template>
