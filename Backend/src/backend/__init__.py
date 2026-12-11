@@ -1,5 +1,6 @@
 from pymongo import MongoClient
 import json
+import re
 import threading
 from collections import defaultdict
 from .websiteFormat import Website
@@ -141,8 +142,39 @@ def receive():
                 "status": "error",
                 "message": "Missing domain"
             }), 400
+        database = client.get_database("WebsiteReviews")
+        websites = database.get_collection("Website")
 
-        payload = {"domain": domain, "v_uuid": v_uuid}
+        average_rating = None
+        try:
+            # Accept the bare hostname the userscript sends and the full URL
+            # stored in the database (e.g. "github.com" vs "https://github.com").
+            host = re.sub(r"^[a-z]+://", "", domain.strip().lower()).split("/")[0]
+            if host.startswith("www."):
+                host = host[4:]
+
+            result = list(websites.aggregate([
+                {"$match": {"$expr": {"$regexMatch": {
+                    "input": "$url",
+                    "regex": rf"^(?:https?://)?(?:www\.)?{re.escape(host)}(?:[/:?#]|$)",
+                    "options": "i",
+                }}}},
+                {"$group": {
+                    "_id": None,
+                    "averageRating": {"$avg": "$rating"}
+                }}
+            ]))
+            if result:
+                average_rating = result[0]["averageRating"]
+        except Exception as e:
+            # Don't block the overlay if the rating lookup fails.
+            print(f"Rating lookup failed for {domain}: {e}")
+
+        payload = {
+            "domain": domain,
+            "v_uuid": v_uuid,
+            "averageRating": average_rating
+        }
 
         with latest_lock:
             latest_payload[v_uuid] = payload

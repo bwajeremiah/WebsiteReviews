@@ -1,8 +1,12 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import StarRatingModule from 'vue-star-rating'
+
+const StarRating = (StarRatingModule as any).default ?? StarRatingModule
 
 const currentUrl = ref<string | null>(null)
+const averageRating = ref<number | null>(null)
 const position = ref({ x: 0, y: 24 })
 const dragging = ref(false)
 const overlay = ref<HTMLElement | null>(null)
@@ -14,7 +18,7 @@ let reconnectTimer: number | undefined
 let closedByUs = false
 let vUuid: string | null = null
 
-// Receive domain from the backend
+// Receive domain and rating from the backend
 function grabUrl(payload: unknown) {
   if (!payload || typeof payload !== 'object') return
 
@@ -22,6 +26,7 @@ function grabUrl(payload: unknown) {
     domain?: unknown
     hostname?: unknown
     url?: unknown
+    averageRating?: unknown
   }
 
   const site =
@@ -29,7 +34,15 @@ function grabUrl(payload: unknown) {
     typeof data.hostname === 'string' ? data.hostname :
     typeof data.url === 'string' ? data.url : null
 
-  if (site) currentUrl.value = site
+  if (!site) return
+
+  currentUrl.value = site
+
+  // Reset on every payload so one site's rating never carries over to another.
+  averageRating.value =
+    typeof data.averageRating === 'number' && Number.isFinite(data.averageRating)
+      ? data.averageRating
+      : null
 }
 
 // The overlay subscribes to its own stream using the install's v_uuid.
@@ -215,7 +228,29 @@ onBeforeUnmount(() => {
       </button>
 
       <p class="overlay-note">
-        {{ currentUrl ?? 'Waiting for a site…' }}
+        <span class="overlay-site">
+          {{ currentUrl ?? 'Waiting for a site…' }}
+        </span>
+
+        <template v-if="currentUrl">
+          <template v-if="averageRating !== null">
+            <star-rating
+              :rating="averageRating"
+              :read-only="true"
+              :max-rating="5"
+              :increment="0.5"
+              :show-rating="false"
+              :star-size="16"
+            />
+            <span class="overlay-rating-value">
+              {{ averageRating.toFixed(1) }}
+            </span>
+          </template>
+
+          <span v-else class="overlay-rating-value overlay-rating-empty">
+            No ratings yet
+          </span>
+        </template>
       </p>
     </div>
   </Teleport>
@@ -267,6 +302,10 @@ onBeforeUnmount(() => {
 .overlay-note {
   pointer-events: none !important;
 
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
   margin: 0;
   padding: 9px 18px;
 
@@ -277,5 +316,15 @@ onBeforeUnmount(() => {
   font-size: 15px;
   font-family: Arial, sans-serif;
   white-space: nowrap;
+}
+
+.overlay-rating-value {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+}
+
+.overlay-rating-empty {
+  color: rgba(255, 255, 255, 0.6);
+  font-style: italic;
 }
 </style>
