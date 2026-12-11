@@ -56,7 +56,7 @@ async function addAndShow(){
         <div v-else-if="websiteData.length" class="sites">
           <article v-for="(website, i) in websiteData" :key="website.url ?? i" class="site">
       <h3>{{ website.url }}</h3>
-      <p><star-rating :rating="website.rating" :read-only="true" :max-rating="5" /> </p>
+      <p><star-rating :rating="website.rating" :read-only="true" :max-rating="5" :increment="0.5" /> </p>
       <ul>
         <li>Easy nav: {{ website.easyNav ? 'Yes' : 'No' }}</li>
         <li>Ad flood: {{ website.adFlood ? 'Yes' : 'No' }}</li>
